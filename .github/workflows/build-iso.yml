@@ -1,0 +1,94 @@
+# Builds the KVM host ISO and publishes every build as a new release v<build number>;
+# releases older than 90 days are deleted, but the 3 newest releases are always kept.
+name: Build ISO
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - host-iso/build-iso.sh
+      - host-iso/preseed.cfg
+      - host-iso/installer.templates
+      - host-iso/kvm-setup.sh
+      - host-iso/kvm-setup.service
+      - .github/workflows/build-iso.yml
+  schedule:
+    # Weekly, to pick up new Debian point releases
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-iso
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the ISO
+        run: OUTDIR="$RUNNER_TEMP/iso" bash ./host-iso/build-iso.sh </dev/null
+
+      - name: Prepare the release files
+        id: files
+        run: |
+          cd "$RUNNER_TEMP/iso"
+          # Name: debian-<version>-kvmhost-github-v<build number>.iso
+          iso=$(ls *-kvmhost.iso)
+          mv "$iso" "${iso%.iso}-github-v${GITHUB_RUN_NUMBER}.iso"
+          iso="${iso%.iso}-github-v${GITHUB_RUN_NUMBER}.iso"
+          sha256sum "$iso" > SHA256SUMS
+          echo "iso=$RUNNER_TEMP/iso/$iso" >> "$GITHUB_OUTPUT"
+          echo "name=$iso" >> "$GITHUB_OUTPUT"
+          echo "sums=$RUNNER_TEMP/iso/SHA256SUMS" >> "$GITHUB_OUTPUT"
+          echo "tag=v${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.files.outputs.tag }}
+        run: |
+          gh release create "$TAG" "${{ steps.files.outputs.iso }}" "${{ steps.files.outputs.sums }}" \
+            --target "$GITHUB_SHA" \
+            --title "${{ steps.files.outputs.name }}" \
+            --notes "KVM host installation ISO built from commit $GITHUB_SHA. Check the download with SHA256SUMS." \
+            --latest
+
+      - name: Delete releases older than 90 days, keep the 3 newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.files.outputs.tag }}
+        run: |
+          # The single release "iso" of the earlier scheme is replaced by the v<N> releases
+          gh release delete iso --cleanup-tag --yes 2>/dev/null || true
+          cutoff=$(date -u -d '90 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          # All v<N> releases, newest first; the first 3 are kept whatever their age
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
+            --jq '.[] | select(.tag_name | test("^v[0-9]+$")) | [.created_at, .tag_name] | @tsv' |
+          sort -r | tail -n +4 |
+          while IFS=$'\t' read -r created old; do
+            [ "$old" = "$TAG" ] && continue
+            if [[ $created < $cutoff ]]; then echo "Deleting $old ($created)"; gh release delete "$old" --cleanup-tag --yes; fi
+          done
+
+      - name: Update the ISO link in README
+        env:
+          NAME: ${{ steps.files.outputs.name }}
+          TAG: ${{ steps.files.outputs.tag }}
+        run: |
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          line="**Latest ISO:** [${NAME}](${base}/${NAME}) ([SHA256SUMS](${base}/SHA256SUMS))"
+          awk -v line="$line" '
+            /<!-- iso-link-start -->/ { print; print line; skip = 1; next }
+            /<!-- iso-link-end -->/   { skip = 0 }
+            !skip { print }' README.md > README.new && mv README.new README.md
+          git diff --quiet README.md && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "README: link to ${NAME}"
+          git pull --rebase origin main
+          git push origin HEAD:main
