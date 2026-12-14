@@ -7,7 +7,7 @@ Tools for KVM/libvirt hosts on Debian, started from one menu:
 3. **Build a KVM host installation ISO** (`host-iso/build-iso.sh`)
 
 <!-- iso-link-start -->
-**Latest ISO:** [debian-13.8.0-kvmhost-github-v1.iso](https://github.com/pavlobilan/kvm-tools/releases/download/v1/debian-13.8.0-kvmhost-github-v1.iso) ([SHA256SUMS](https://github.com/pavlobilan/kvm-tools/releases/download/v1/SHA256SUMS))
+**Latest ISO:** [debian-13.8.0-kvmhost-github-v2.iso](https://github.com/pavlobilan/kvm-tools/releases/download/v2/debian-13.8.0-kvmhost-github-v2.iso) ([SHA256SUMS](https://github.com/pavlobilan/kvm-tools/releases/download/v2/SHA256SUMS))
 <!-- iso-link-end -->
 
 ## Quick start
