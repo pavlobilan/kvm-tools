@@ -40,6 +40,12 @@ To skip the menu, pass `vm`, `backup` or `iso`; further arguments go to the tool
 wget -qO- https://raw.githubusercontent.com/pavlobilan/kvm-tools/main/kvm-tools.sh | sudo bash -s -- backup
 ```
 
+A VM can be created with one command, without questions (see [Parameters](#parameters)):
+
+```bash
+wget -qO- https://raw.githubusercontent.com/pavlobilan/kvm-tools/main/kvm-tools.sh | sudo bash -s -- vm --name vm01 --cpu 2 --mem 4 --disks 40,100 --net br0 --iso none --yes
+```
+
 From a clone:
 
 ```bash
@@ -80,6 +86,47 @@ wget -qO- https://raw.githubusercontent.com/pavlobilan/kvm-tools/main/create-vm/
 ```
 
 At the end the script asks whether to start the VM (Enter = yes).
+
+### Parameters
+
+Every question can be answered with a parameter. Questions without a parameter are asked as usual; with `--yes` their defaults are taken instead, so the script runs without questions (also from another program or on a schedule). A parameter with an invalid value stops the script before anything is created. `--help` lists the parameters.
+
+| Parameter | Meaning |
+|---|---|
+| `--name NAME` | VM name (default `VM01`) |
+| `--folder PATH` | folder for virtual machines; a `NAME` subfolder is created in it (default `/var/lib/libvirt/images`) |
+| `--cpu N` | vCPU count (default 4, at most the host's logical processors) |
+| `--mem GB` | memory, GB (default 8) |
+| `--disks SIZES` | disk sizes in GB separated by commas, one per disk (default `60,200`) |
+| `--os linux\|windows` | guest OS type (default `linux`) |
+| `--net NAME\|none` | host bridge or libvirt network (default `br0`), or no network |
+| `--secure-boot`, `--no-secure-boot` | UEFI Secure Boot with Microsoft keys (default off) |
+| `--tpm`, `--no-tpm` | virtual TPM 2.0 (default off) |
+| `--iso MODE` | `debian-auto` (unattended Debian install), `debian` (standard installer), `none`, or a path to another ISO file; default `debian-auto` for Linux |
+| `--hostname NAME` | unattended install: hostname (default: the VM name in lowercase) |
+| `--domain DOMAIN` | unattended install: domain (default none) |
+| `--user NAME` | unattended install: user name (required with `--yes`) |
+| `--password-file FILE` | unattended install: file whose first line is the password (at least 8 characters) |
+| `--guests-shutdown`, `--no-guests-shutdown` | host-wide: shut down guests on host shutdown and do not restart them on boot (default yes) |
+| `--start`, `--no-start` | start the VM after creating it (default yes) |
+| `--console`, `--no-console` | watch the unattended installation in this terminal (no with `--yes`) |
+| `-y`, `--yes` | take the default for every setting not given as a parameter |
+
+The password is not accepted as a parameter, because the command line is visible in the shell history and to other users (`ps`). Without `--password-file` it is asked in the terminal, also with `--yes`; without a terminal `--password-file` is required. Delete the file after use.
+
+With `--yes` a Windows VM needs `--iso PATH` or `--iso none`, and the unattended Debian install needs `--user`.
+
+Examples:
+
+```bash
+# Linux VM with the unattended Debian install; the password is asked in the terminal
+sudo bash new-vm.sh --name web01 --cpu 2 --mem 4 --disks 40 --user admin --domain example.com --yes
+
+# Windows VM with Secure Boot and TPM from an ISO file, not started
+sudo bash new-vm.sh --name win01 --os windows --cpu 4 --mem 8 --disks 80,200 --secure-boot --tpm --iso /var/lib/libvirt/images/iso/windows.iso --no-start --yes
+```
+
+Through the menu script the same parameters follow `vm`: `... | sudo bash -s -- vm --name web01 --yes`.
 
 ### After the unattended Debian installation
 

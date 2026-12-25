@@ -1,5 +1,5 @@
 #!/bin/bash
-# Creates a KVM/libvirt virtual machine on a Debian host, interactively.
+# Creates a KVM/libvirt virtual machine on a Debian host, interactively or from parameters.
 #
 # - vCPU count asked (default 4, or fewer if the host has fewer; up to the host's logical processors);
 #   CPU model host-passthrough (nested virtualization works if the host allows it);
@@ -23,6 +23,9 @@
 #
 # Run as root:  sudo bash new-vm.sh
 # The whole script is a function, so it also works as:  wget -qO- <url> | sudo bash
+# Every question can also be answered with a parameter, e.g.:
+#   sudo bash new-vm.sh --name vm01 --cpu 2 --mem 4 --disks 40 --net br0 --iso none --start
+# Questions without a parameter are asked as usual; --yes takes their defaults instead (see --help).
 
 main() {
 set -uo pipefail
@@ -45,19 +48,126 @@ YELLOW=$'\e[33m'; GREEN=$'\e[32m'; RED=$'\e[31m'; GRAY=$'\e[90m'; RESET=$'\e[0m'
 
 warn() { echo "  ${YELLOW}$*${RESET}"; }
 die()  { echo; printf '%s\n' "${RED}Error: $*${RESET}"; exit 1; }
-# Input ended (Ctrl+D or closed terminal): stop the whole script, also from inside $(...)
-eof()  { echo >&2; echo "Input ended, nothing was created." >&2; kill -TERM $$; exit 1; }
+# Input ended (Ctrl+D, closed terminal or no terminal): stop the whole script, also from inside $(...)
+eof()  {
+  echo >&2
+  if [ "${NO_TTY:-0}" = 1 ]; then
+    echo "${RED}Error: no terminal to ask questions. Pass the missing values as parameters (see --help) or add --yes.${RESET}" >&2
+  else
+    echo "Input ended, nothing was created." >&2
+  fi
+  kill -TERM $$; exit 1
+}
 
-# Prompt with a pre-filled, editable default value (readline, Tab completes paths)
+usage() {
+  cat <<'EOF'
+Creates a KVM/libvirt virtual machine. Without parameters every setting is asked.
+
+Usage: sudo bash new-vm.sh [options]
+
+  --name NAME            VM name (default VM01)
+  --folder PATH          folder for virtual machines; a NAME subfolder is created in it
+                         (default /var/lib/libvirt/images)
+  --cpu N                vCPU count (default 4, at most the host's logical processors)
+  --mem GB               memory, GB (default 8)
+  --disks SIZES          disk sizes in GB separated by commas, one per disk (default 60,200)
+  --os linux|windows     guest OS type (default linux)
+  --net NAME|none        host bridge or libvirt network (default br0), or no network
+  --secure-boot, --no-secure-boot
+                         UEFI Secure Boot with Microsoft keys (default off)
+  --tpm, --no-tpm        virtual TPM 2.0 (default off)
+  --iso MODE             debian-auto  unattended Debian install (Linux only)
+                         debian       standard Debian installer (Linux only)
+                         none         no ISO
+                         PATH         another ISO file
+                         (default debian-auto for Linux, a file path is asked for Windows)
+  --hostname NAME        unattended install: hostname (default: the VM name in lowercase)
+  --domain DOMAIN        unattended install: domain (default none)
+  --user NAME            unattended install: user name (required with --yes)
+  --password-file FILE   unattended install: file whose first line is the password
+                         (at least 8 characters; asked in the terminal if not given)
+  --guests-shutdown, --no-guests-shutdown
+                         host-wide: shut down guests on host shutdown and do not restart them
+                         on boot (default yes; asked only if the host is set differently)
+  --start, --no-start    start the VM after creating it (default yes)
+  --console, --no-console
+                         watch the unattended installation in this terminal
+                         (default: asked; no with --yes or without a terminal)
+  -y, --yes              take the default for every setting not given as a parameter
+  -h, --help             show this help
+
+A parameter with an invalid value stops the script before anything is created.
+EOF
+}
+
+# --- Parameters ---
+YES=0
+OPT_NAME=""; OPT_FOLDER=""; OPT_CPU=""; OPT_MEM=""; OPT_DISKS=""; OPT_OS=""; OPT_NET=""
+OPT_SB=""; OPT_TPM=""; OPT_ISO=""; OPT_HOST=""; OPT_DOMAIN=""; OPT_DOMAIN_SET=0; OPT_USER=""
+OPT_PWFILE=""; OPT_GUESTS=""; OPT_START=""; OPT_CONSOLE=""
+while [ $# -gt 0 ]; do
+  opt=$1; val=""; has_val=0
+  case $opt in
+    --*=*) val=${opt#*=}; opt=${opt%%=*}; has_val=1 ;;
+  esac
+  case $opt in
+    --name|--folder|--cpu|--mem|--disks|--os|--net|--iso|--hostname|--domain|--user|--password-file)
+      if [ "$has_val" = 0 ]; then
+        [ $# -ge 2 ] && [[ $2 != --* ]] || die "$opt needs a value (see --help)."
+        val=$2; shift
+      fi ;;
+  esac
+  case $opt in
+    --name) OPT_NAME=$val ;;
+    --folder) OPT_FOLDER=$val ;;
+    --cpu) OPT_CPU=$val ;;
+    --mem) OPT_MEM=$val ;;
+    --disks) OPT_DISKS=$val ;;
+    --os) OPT_OS=$(tr '[:upper:]' '[:lower:]' <<<"$val") ;;
+    --net) OPT_NET=$val ;;
+    --iso) OPT_ISO=$val ;;
+    --hostname) OPT_HOST=$val ;;
+    --domain) OPT_DOMAIN=$val; OPT_DOMAIN_SET=1 ;;
+    --user) OPT_USER=$val ;;
+    --password-file) OPT_PWFILE=$val ;;
+    --secure-boot) OPT_SB=yes ;;    --no-secure-boot) OPT_SB=no ;;
+    --tpm) OPT_TPM=yes ;;           --no-tpm) OPT_TPM=no ;;
+    --guests-shutdown) OPT_GUESTS=yes ;; --no-guests-shutdown) OPT_GUESTS=no ;;
+    --start) OPT_START=yes ;;       --no-start) OPT_START=no ;;
+    --console) OPT_CONSOLE=yes ;;   --no-console) OPT_CONSOLE=no ;;
+    -y|--yes) YES=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "unknown parameter '$1' (see --help)." ;;
+  esac
+  shift
+done
+case $OPT_OS in ""|linux|windows) ;; *) die "--os must be linux or windows." ;; esac
+if [ -n "$OPT_PWFILE" ] && [ ! -r "$OPT_PWFILE" ]; then die "password file '$OPT_PWFILE' is not readable."; fi
+
+# Whole number in [min, max] from a parameter, or asked (--yes: the default); stored in the variable named $1
+pick_number() {
+  local var=$1 opt=$2 value=$3 prompt=$4 default=$5 min=$6 max=$7
+  if [ -n "$value" ]; then
+    [[ $value =~ ^[0-9]+$ ]] && [ "$((10#$value))" -ge "$min" ] && [ "$((10#$value))" -le "$max" ] \
+      || die "$opt must be a whole number from $min to $max."
+    printf -v "$var" '%d' "$((10#$value))"
+  else
+    printf -v "$var" '%s' "$(read_number "$prompt" "$default" "$min" "$max")"
+  fi
+}
+
+# Prompt with a pre-filled, editable default value (readline, Tab completes paths); --yes: the default
 read_prefilled() {
   local prompt=$1 default=$2 value
+  [ "$YES" = 1 ] && { printf '%s' "$default"; return; }
   read -r -e -p "$prompt: " -i "$default" value || eof
   printf '%s' "${value:-$default}"
 }
 
-# Prompt for an integer in [min, max] with a default; repeats until the input is valid
+# Prompt for an integer in [min, max] with a default; repeats until the input is valid; --yes: the default
 read_number() {
   local prompt=$1 default=$2 min=$3 max=$4 raw
+  [ "$YES" = 1 ] && { echo "$default"; return; }
   while true; do
     read -r -p "$prompt [$default]: " raw || eof
     raw=${raw//[[:space:]]/}
@@ -69,9 +179,10 @@ read_number() {
   done
 }
 
-# Yes/No prompt; Enter returns the default (y or n)
+# Yes/No prompt; Enter returns the default (y or n); --yes: the default
 read_yes_no() {
   local prompt=$1 default=$2 hint raw
+  [ "$YES" = 1 ] && { [ "$default" = y ]; return; }
   [ "$default" = y ] && hint="Y/n" || hint="y/N"
   while true; do
     read -r -p "$prompt [$hint]: " raw || eof
@@ -100,72 +211,106 @@ command -v virsh >/dev/null || die "libvirt is not installed (virsh not found)."
 need_packages virtinst qemu-utils ovmf || die "Required packages are not installed."
 
 # --- VM name ---
-while true; do
-  read -r -p "VM name [VM01]: " VM_NAME || eof
-  VM_NAME=$(xargs <<<"$VM_NAME")
-  VM_NAME=${VM_NAME:-VM01}
-  if [[ ! $VM_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
-    warn "Use letters, digits, dot, hyphen and underscore only."; continue
-  fi
+if [ -n "$OPT_NAME" ] || [ "$YES" = 1 ]; then
+  VM_NAME=${OPT_NAME:-VM01}
+  [[ $VM_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "VM name '$VM_NAME': use letters, digits, dot, hyphen and underscore only."
   virsh dominfo "$VM_NAME" &>/dev/null && die "VM '$VM_NAME' already exists."
-  break
-done
+else
+  while true; do
+    read -r -p "VM name [VM01]: " VM_NAME || eof
+    VM_NAME=$(xargs <<<"$VM_NAME")
+    VM_NAME=${VM_NAME:-VM01}
+    if [[ ! $VM_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+      warn "Use letters, digits, dot, hyphen and underscore only."; continue
+    fi
+    virsh dominfo "$VM_NAME" &>/dev/null && die "VM '$VM_NAME' already exists."
+    break
+  done
+fi
 
 # --- Folder where VMs are stored (a <VMName> subfolder is created in it) ---
 # Repeats until the path is valid and has no <VMName> subfolder yet; the last entry is pre-filled again
-PATH_PROMPT=$DEFAULT_ROOT
-while true; do
-  ROOT_PATH=$(read_prefilled "Folder for virtual machines" "$PATH_PROMPT")
-  ROOT_PATH=${ROOT_PATH%/}
-  PATH_PROMPT=$ROOT_PATH
-  if [[ $ROOT_PATH != /* ]]; then
-    warn "Specify a full path, e.g. $DEFAULT_ROOT"; continue
+# Problem with a folder for VMs, or nothing if it can be used
+folder_problem() {
+  if [[ $1 != /* ]]; then echo "Specify a full path, e.g. $DEFAULT_ROOT"
+  elif [ ! -d "$1" ]; then echo "Folder '$1' not found."
+  elif [ -e "$1/$VM_NAME" ]; then echo "Folder '$1/$VM_NAME' already exists."
   fi
-  if [ ! -d "$ROOT_PATH" ]; then
-    warn "Folder '$ROOT_PATH' not found. Choose another folder."; continue
-  fi
-  VM_DIR=$ROOT_PATH/$VM_NAME
-  if [ -e "$VM_DIR" ]; then
-    warn "Folder '$VM_DIR' already exists. Choose another folder."; continue
-  fi
-  break
-done
+}
+if [ -n "$OPT_FOLDER" ] || [ "$YES" = 1 ]; then
+  ROOT_PATH=${OPT_FOLDER:-$DEFAULT_ROOT}
+  [ "$ROOT_PATH" = / ] || ROOT_PATH=${ROOT_PATH%/}
+  problem=$(folder_problem "$ROOT_PATH")
+  [ -z "$problem" ] || die "$problem"
+else
+  PATH_PROMPT=$DEFAULT_ROOT
+  while true; do
+    ROOT_PATH=$(read_prefilled "Folder for virtual machines" "$PATH_PROMPT")
+    ROOT_PATH=${ROOT_PATH%/}
+    PATH_PROMPT=$ROOT_PATH
+    problem=$(folder_problem "$ROOT_PATH")
+    [ -z "$problem" ] && break
+    warn "$problem Choose another folder."
+  done
+fi
+VM_DIR=$ROOT_PATH/$VM_NAME
 
 # --- vCPU count (1 to the host's logical processors; default 4 or the host maximum if lower) ---
 HOST_CPU=$(nproc --all)
-CPU_COUNT=$(read_number "vCPU count (host: $HOST_CPU)" $((DEFAULT_CPU < HOST_CPU ? DEFAULT_CPU : HOST_CPU)) 1 "$HOST_CPU")
+pick_number CPU_COUNT --cpu "$OPT_CPU" "vCPU count (host: $HOST_CPU)" $((DEFAULT_CPU < HOST_CPU ? DEFAULT_CPU : HOST_CPU)) 1 "$HOST_CPU"
 
 # --- Memory (static, limited to the host's physical memory) ---
 HOST_MEM_GB=$(awk '/^MemTotal:/{printf "%d", $2/1048576}' /proc/meminfo)
 FREE_MEM_GB=$(awk '/^MemAvailable:/{printf "%d", $2/1048576}' /proc/meminfo)
 [ "$HOST_MEM_GB" -ge 1 ] || HOST_MEM_GB=1
-MEM_GB=$(read_number "Memory, GB (host: $HOST_MEM_GB GB, free: $FREE_MEM_GB GB)" \
-  $((DEFAULT_MEM_GB < HOST_MEM_GB ? DEFAULT_MEM_GB : HOST_MEM_GB)) 1 "$HOST_MEM_GB")
+pick_number MEM_GB --mem "$OPT_MEM" "Memory, GB (host: $HOST_MEM_GB GB, free: $FREE_MEM_GB GB)" \
+  $((DEFAULT_MEM_GB < HOST_MEM_GB ? DEFAULT_MEM_GB : HOST_MEM_GB)) 1 "$HOST_MEM_GB"
 [ "$MEM_GB" -gt "$FREE_MEM_GB" ] && warn "Warning: only $FREE_MEM_GB GB is free now; the VM may fail to start."
 
 # --- Disks ---
-DISK_COUNT=$(read_number "Number of disks" "$DEFAULT_DISKS" 1 "$MAX_DISKS")
-DISK_PATHS=(); DISK_SIZES=()
-for ((i = 1; i <= DISK_COUNT; i++)); do
-  case $i in
-    1) name="$VM_NAME.qcow2" ;;
-    2) name="$VM_NAME-Data.qcow2" ;;
-    *) name="$VM_NAME-Data$((i - 1)).qcow2" ;;
+disk_name() {
+  case $1 in
+    1) echo "$VM_NAME.qcow2" ;;
+    2) echo "$VM_NAME-Data.qcow2" ;;
+    *) echo "$VM_NAME-Data$(($1 - 1)).qcow2" ;;
   esac
-  def=${DEFAULT_SIZES_GB[i - 1]:-$EXTRA_DISK_GB}
-  size=$(read_number "  Disk $i ($name) size, GB" "$def" 1 "$MAX_DISK_GB")
-  DISK_PATHS+=("$VM_DIR/$name"); DISK_SIZES+=("$size")
-done
+}
+DISK_PATHS=(); DISK_SIZES=()
+if [ -n "$OPT_DISKS" ]; then
+  IFS=',' read -r -a sizes <<<"${OPT_DISKS//[[:space:]]/}"
+  [ ${#sizes[@]} -ge 1 ] && [ ${#sizes[@]} -le "$MAX_DISKS" ] || die "--disks: give from 1 to $MAX_DISKS sizes, e.g. 60,200."
+  DISK_COUNT=${#sizes[@]}
+  for ((i = 1; i <= DISK_COUNT; i++)); do
+    pick_number size --disks "${sizes[i - 1]:-x}" "" 0 1 "$MAX_DISK_GB"
+    DISK_PATHS+=("$VM_DIR/$(disk_name "$i")"); DISK_SIZES+=("$size")
+  done
+else
+  pick_number DISK_COUNT --disks "" "Number of disks" "$DEFAULT_DISKS" 1 "$MAX_DISKS"
+  for ((i = 1; i <= DISK_COUNT; i++)); do
+    name=$(disk_name "$i")
+    def=${DEFAULT_SIZES_GB[i - 1]:-$EXTRA_DISK_GB}
+    size=$(read_number "  Disk $i ($name) size, GB" "$def" 1 "$MAX_DISK_GB")
+    DISK_PATHS+=("$VM_DIR/$name"); DISK_SIZES+=("$size")
+  done
+fi
 DISK_FREE_GB=$(df -P -BG "$ROOT_PATH" | awk 'NR==2{sub("G","",$4); print $4}')
 DISK_TOTAL_GB=0; for s in "${DISK_SIZES[@]}"; do DISK_TOTAL_GB=$((DISK_TOTAL_GB + s)); done
 [ "$DISK_TOTAL_GB" -gt "$DISK_FREE_GB" ] && \
   warn "Note: disks total $DISK_TOTAL_GB GB, free in '$ROOT_PATH': $DISK_FREE_GB GB (disks are thin, space is used as data is written)."
 
 # --- Guest OS type ---
-echo "Guest OS:"
-echo "  [1] Linux (virtio disks and network)"
-echo "  [2] Windows (SATA disks, e1000e network; no extra drivers needed)"
-OS_TYPE=$(read_number "OS number" 1 1 2)
+case $OPT_OS in
+  linux) OS_TYPE=1 ;;
+  windows) OS_TYPE=2 ;;
+  *)
+    if [ "$YES" = 1 ]; then OS_TYPE=1
+    else
+      echo "Guest OS:"
+      echo "  [1] Linux (virtio disks and network)"
+      echo "  [2] Windows (SATA disks, e1000e network; no extra drivers needed)"
+      OS_TYPE=$(read_number "OS number" 1 1 2)
+    fi ;;
+esac
 
 # --- Network: host bridges and libvirt networks ---
 NET_ARGS=(); NET_LABELS=()
@@ -187,7 +332,25 @@ while read -r net; do
 done < <(virsh net-list --all --name 2>/dev/null)
 
 NET=""; NET_LABEL="no network"
-if [ ${#NET_ARGS[@]} -gt 0 ]; then
+if [ -n "$OPT_NET" ]; then
+  if [ "$OPT_NET" != none ]; then
+    for ((i = 0; i < ${#NET_ARGS[@]}; i++)); do
+      if [ "${NET_ARGS[i]}" = "bridge=$OPT_NET" ] || [ "${NET_ARGS[i]}" = "network=$OPT_NET" ]; then
+        NET=${NET_ARGS[i]}; NET_LABEL=${NET_LABELS[i]}; break
+      fi
+    done
+    if [ -z "$NET" ]; then
+      avail=$(for a in "${NET_ARGS[@]}"; do printf ' %s' "${a#*=}"; done)
+      die "--net: network '$OPT_NET' not found. Available:${avail:- none}"
+    fi
+  fi
+elif [ ${#NET_ARGS[@]} -gt 0 ] && [ "$YES" = 1 ]; then
+  default_net=0
+  for ((i = 0; i < ${#NET_ARGS[@]}; i++)); do
+    [ "${NET_ARGS[i]}" = "bridge=$DEFAULT_BRIDGE" ] && default_net=$i
+  done
+  NET=${NET_ARGS[default_net]}; NET_LABEL=${NET_LABELS[default_net]}
+elif [ ${#NET_ARGS[@]} -gt 0 ]; then
   echo "Available networks:"
   default_net=1
   for ((i = 0; i < ${#NET_ARGS[@]}; i++)); do
@@ -203,12 +366,19 @@ fi
 
 # --- Secure Boot ---
 SECURE_BOOT=no
-read_yes_no "Enable Secure Boot?" n && SECURE_BOOT=yes
+if [ -n "$OPT_SB" ]; then SECURE_BOOT=$OPT_SB
+elif read_yes_no "Enable Secure Boot?" n; then SECURE_BOOT=yes
+fi
 
 # --- Virtual TPM ---
 TPM=no
-if read_yes_no "Enable virtual TPM?" n; then
+if [ -n "$OPT_TPM" ]; then want_tpm=$OPT_TPM
+elif read_yes_no "Enable virtual TPM?" n; then want_tpm=yes
+else want_tpm=no
+fi
+if [ "$want_tpm" = yes ]; then
   if need_packages swtpm swtpm-tools; then TPM=yes
+  elif [ -n "$OPT_TPM" ]; then die "--tpm: swtpm is not installed."
   else TPM_WARNING="Virtual TPM was not enabled: swtpm is not installed."
   fi
 fi
@@ -446,39 +616,92 @@ build_vm_iso() {
   mv -f "$ISO.part" "$ISO"; chmod 600 "$ISO"
 }
 
+# Rules for the answers of the unattended install
+host_re='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+domain_re='^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$'
+host_msg="Use lowercase letters, digits and hyphens (not at the start or end), up to 63 characters."
+user_msg="Start with a lowercase letter; use lowercase letters, digits, hyphen and underscore, up to 32 characters."
+
+# Parameters of the unattended install, checked before the Debian image is downloaded
+check_install_options() {
+  local d p
+  if [ -n "$OPT_HOST" ]; then [[ $OPT_HOST =~ $host_re ]] || die "--hostname: $host_msg"; fi
+  d=$(tr '[:upper:]' '[:lower:]' <<<"${OPT_DOMAIN//[[:space:]]/}")
+  if [ -n "$d" ]; then [[ $d =~ $domain_re ]] || die "--domain: use lowercase letters, digits, dots and hyphens."; fi
+  if [ -n "$OPT_USER" ]; then
+    [[ $OPT_USER =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "--user: $user_msg"
+    [ "$OPT_USER" != root ] || die "--user: root login is disabled; use another user name."
+  fi
+  if [ -n "$OPT_PWFILE" ]; then
+    IFS= read -r p <"$OPT_PWFILE" || [ -n "$p" ] || die "password file '$OPT_PWFILE' is empty."
+    p=${p%$'\r'}
+    [ ${#p} -ge 8 ] || die "the password in '$OPT_PWFILE' is shorter than 8 characters."
+  fi
+}
+
 # Answers for the unattended install, asked here instead of in the VM console
 ask_install_answers() {
   local def p1 p2
   def=$(tr '[:upper:]_.' '[:lower:]--' <<<"$VM_NAME")
-  while true; do
-    INST_HOST=$(read_prefilled "  Hostname" "$def")
-    [[ $INST_HOST =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] && break
-    warn "Use lowercase letters, digits and hyphens (not at the start or end), up to 63 characters."
-  done
-  while true; do
-    read -r -p "  Domain (Enter = none): " INST_DOMAIN || eof
-    INST_DOMAIN=$(tr '[:upper:]' '[:lower:]' <<<"${INST_DOMAIN//[[:space:]]/}")
-    [[ -z $INST_DOMAIN || $INST_DOMAIN =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] && break
-    warn "Use lowercase letters, digits, dots and hyphens."
-  done
-  while true; do
-    read -r -p "  User name: " INST_USER || eof
-    INST_USER=${INST_USER//[[:space:]]/}
-    if [[ ! $INST_USER =~ ^[a-z][a-z0-9_-]{0,31}$ ]]; then
-      warn "Start with a lowercase letter; use lowercase letters, digits, hyphen and underscore, up to 32 characters."
-    elif [ "$INST_USER" = root ]; then
-      warn "root login is disabled; enter another user name."
-    else
-      break
-    fi
-  done
-  while true; do
-    read -r -s -p "  Password (at least 8 characters): " p1 || eof; echo
-    if [ ${#p1} -lt 8 ]; then warn "The password is shorter than 8 characters."; continue; fi
-    read -r -s -p "  Password again: " p2 || eof; echo
-    [ "$p1" = "$p2" ] && break
-    warn "The passwords do not match."
-  done
+  if [ -n "$OPT_HOST" ]; then
+    INST_HOST=$OPT_HOST
+    [[ $INST_HOST =~ $host_re ]] || die "--hostname: $host_msg"
+  elif [ "$YES" = 1 ]; then
+    INST_HOST=$def
+    [[ $INST_HOST =~ $host_re ]] || die "the VM name does not make a valid hostname; pass --hostname. $host_msg"
+  else
+    while true; do
+      INST_HOST=$(read_prefilled "  Hostname" "$def")
+      [[ $INST_HOST =~ $host_re ]] && break
+      warn "$host_msg"
+    done
+  fi
+  if [ "$OPT_DOMAIN_SET" = 1 ] || [ "$YES" = 1 ]; then
+    INST_DOMAIN=$(tr '[:upper:]' '[:lower:]' <<<"${OPT_DOMAIN//[[:space:]]/}")
+    [[ -z $INST_DOMAIN || $INST_DOMAIN =~ $domain_re ]] || die "--domain: use lowercase letters, digits, dots and hyphens."
+  else
+    while true; do
+      read -r -p "  Domain (Enter = none): " INST_DOMAIN || eof
+      INST_DOMAIN=$(tr '[:upper:]' '[:lower:]' <<<"${INST_DOMAIN//[[:space:]]/}")
+      [[ -z $INST_DOMAIN || $INST_DOMAIN =~ $domain_re ]] && break
+      warn "Use lowercase letters, digits, dots and hyphens."
+    done
+  fi
+  if [ -n "$OPT_USER" ]; then
+    INST_USER=$OPT_USER
+    [[ $INST_USER =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "--user: $user_msg"
+    [ "$INST_USER" != root ] || die "--user: root login is disabled; use another user name."
+  elif [ "$YES" = 1 ]; then
+    die "the unattended Debian install needs --user (or choose another --iso)."
+  else
+    while true; do
+      read -r -p "  User name: " INST_USER || eof
+      INST_USER=${INST_USER//[[:space:]]/}
+      if [[ ! $INST_USER =~ ^[a-z][a-z0-9_-]{0,31}$ ]]; then
+        warn "$user_msg"
+      elif [ "$INST_USER" = root ]; then
+        warn "root login is disabled; enter another user name."
+      else
+        break
+      fi
+    done
+  fi
+  if [ -n "$OPT_PWFILE" ]; then
+    IFS= read -r p1 <"$OPT_PWFILE" || [ -n "$p1" ] || die "password file '$OPT_PWFILE' is empty."
+    p1=${p1%$'\r'}
+    [ ${#p1} -ge 8 ] || die "the password in '$OPT_PWFILE' is shorter than 8 characters."
+  elif [ "$YES" = 1 ] && [ "${NO_TTY:-0}" = 1 ]; then
+    die "the unattended Debian install needs --password-file when there is no terminal."
+  else
+    # The password is asked in the terminal also with --yes: it has no default
+    while true; do
+      read -r -s -p "  Password (at least 8 characters): " p1 || eof; echo
+      if [ ${#p1} -lt 8 ]; then warn "The password is shorter than 8 characters."; continue; fi
+      read -r -s -p "  Password again: " p2 || eof; echo
+      [ "$p1" = "$p2" ] && break
+      warn "The passwords do not match."
+    done
+  fi
   # Only the SHA-512 hash is kept; the password itself is not stored anywhere
   need_packages openssl || return 1
   INST_HASH=$(openssl passwd -6 -stdin <<<"$p1")
@@ -502,7 +725,40 @@ ask_iso_path() {
 }
 
 ISO=""; ISO_MODE=""
+# Choice from --iso, checked before anything is downloaded
+ISO_CHOICE=""
+case $OPT_ISO in
+  "") [ "$YES" = 1 ] && [ "$OS_TYPE" = 2 ] && die "a Windows VM with --yes needs --iso PATH or --iso none." ;;
+  debian-auto|debian)
+    [ "$OS_TYPE" = 1 ] || die "--iso $OPT_ISO is for Linux VMs; give a path to a Windows ISO or none."
+    [ "$OPT_ISO" = debian-auto ] && ISO_CHOICE=1 || ISO_CHOICE=2 ;;
+  none) ISO_CHOICE=0 ;;
+  *) [ -f "$OPT_ISO" ] || die "--iso: file '$OPT_ISO' not found."
+     ISO_CHOICE=3 ;;
+esac
+# With --yes a Linux VM gets the unattended Debian install, the default of the menu below
+[ -z "$ISO_CHOICE" ] && [ "$YES" = 1 ] && ISO_CHOICE=1
+# Answers that cannot be asked are checked before the Debian image is downloaded
+if [ "$ISO_CHOICE" = 1 ]; then
+  check_install_options
+  [ "$YES" = 1 ] && [ -z "$OPT_USER" ] && die "the unattended Debian install needs --user (or choose another --iso)."
+  [ "${NO_TTY:-0}" = 1 ] && [ -z "$OPT_PWFILE" ] && die "the unattended Debian install needs --password-file when there is no terminal."
+fi
 while true; do
+  if [ -n "$ISO_CHOICE" ]; then
+    case $ISO_CHOICE in
+      1) if get_debian_iso && need_packages xorriso cpio && ask_install_answers; then
+           NETINST=$ISO; ISO=$VM_DIR/$VM_NAME-install.iso; ISO_MODE=unattended
+           rm -f "$ISO_DIR"/debian-*-vm-*.iso   # shared images of earlier versions of this script
+         else
+           die "could not prepare the unattended Debian install."
+         fi ;;
+      2) get_debian_iso || die "could not get the Debian image." ;;
+      3) ISO=$OPT_ISO ;;
+      0) ISO="" ;;
+    esac
+    break
+  fi
   echo "Installation ISO:"
   if [ "$OS_TYPE" = 1 ]; then
     echo "  [1] Debian, unattended install (hostname, user and password are asked here)"
@@ -539,7 +795,9 @@ conf_value() { grep -E "^[[:space:]]*$1=" "$GUESTS_CONF" 2>/dev/null | tail -n1 
 ON_BOOT=$(conf_value ON_BOOT); ON_BOOT=${ON_BOOT:-start}
 ON_SHUTDOWN=$(conf_value ON_SHUTDOWN); ON_SHUTDOWN=${ON_SHUTDOWN:-suspend}
 if [ "$ON_BOOT" != ignore ] || [ "$ON_SHUTDOWN" != shutdown ]; then
-  if read_yes_no "Shut down guests on host shutdown and do not restart them on boot?" y; then
+  if [ -n "$OPT_GUESTS" ]; then
+    [ "$OPT_GUESTS" = yes ] && CHANGE_GUESTS_CONF=yes
+  elif read_yes_no "Shut down guests on host shutdown and do not restart them on boot?" y; then
     CHANGE_GUESTS_CONF=yes
   fi
 fi
@@ -654,18 +912,27 @@ fi
 
 # --- Start the VM (green prompt, default Yes) ---
 echo
-while true; do
-  read -r -p "${GREEN}Start VM '$VM_NAME' now? [Y/n]: ${RESET}" answer || answer=n
-  answer=$(tr '[:upper:]' '[:lower:]' <<<"${answer//[[:space:]]/}")
-  case $answer in ''|y|yes|n|no) break ;; esac
-done
+if [ -n "$OPT_START" ]; then answer=$OPT_START
+elif [ "$YES" = 1 ]; then answer=yes
+else
+  while true; do
+    read -r -p "${GREEN}Start VM '$VM_NAME' now? [Y/n]: ${RESET}" answer || answer=n
+    answer=$(tr '[:upper:]' '[:lower:]' <<<"${answer//[[:space:]]/}")
+    case $answer in ''|y|yes|n|no) break ;; esac
+  done
+fi
 if [[ $answer == "" || $answer == y || $answer == yes ]]; then
   if out=$(virsh start "$VM_NAME" 2>&1); then
     echo "VM '$VM_NAME' started. Console: Cockpit > Virtual machines > $VM_NAME, or: virsh console $VM_NAME"
     if [ "$ISO_MODE" = unattended ]; then
       echo "The installation starts by itself in about 10 s and takes 5-15 min; the VM then reboots into Debian."
       echo
-      if read_yes_no "Watch the installation here? (exit: Ctrl+])" y; then
+      if [ -n "$OPT_CONSOLE" ]; then watch=$OPT_CONSOLE
+      elif [ "$YES" = 1 ] || [ "${NO_TTY:-0}" = 1 ]; then watch=no
+      elif read_yes_no "Watch the installation here? (exit: Ctrl+])" y; then watch=yes
+      else watch=no
+      fi
+      if [ "$watch" = yes ] && [ "${NO_TTY:-0}" != 1 ]; then
         virsh console "$VM_NAME"
         echo
       fi
@@ -686,5 +953,10 @@ if [ "$ISO_MODE" = unattended ]; then
 fi
 }
 
-# Read answers from the terminal, also when the script itself comes from a pipe (curl | bash)
-main "$@" </dev/tty
+# Read answers from the terminal, also when the script itself comes from a pipe (curl | bash);
+# without a terminal (e.g. run by another program) only parameters and --yes can answer
+if { : </dev/tty; } 2>/dev/null; then
+  NO_TTY=0 main "$@" </dev/tty
+else
+  NO_TTY=1 main "$@" </dev/null
+fi
