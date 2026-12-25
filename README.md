@@ -119,16 +119,16 @@ With `--yes` a Windows VM needs `--iso PATH` or `--iso none`, and the unattended
 Linux VM with the unattended Debian install; the password is asked in the terminal:
 
 ```bash
-sudo bash new-vm.sh --name web01 --cpu 2 --mem 4 --disks 40 --user admin --domain example.com --yes
+wget -qO- https://raw.githubusercontent.com/pavlobilan/kvm-tools/main/kvm-tools.sh | sudo bash -s -- vm --name web01 --cpu 2 --mem 4 --disks 40 --user admin --domain example.com --yes
 ```
 
 Windows VM with Secure Boot and TPM from an ISO file, not started:
 
 ```bash
-sudo bash new-vm.sh --name win01 --os windows --cpu 4 --mem 8 --disks 80,200 --secure-boot --tpm --iso /var/lib/libvirt/images/iso/windows.iso --no-start --yes
+wget -qO- https://raw.githubusercontent.com/pavlobilan/kvm-tools/main/kvm-tools.sh | sudo bash -s -- vm --name win01 --os windows --cpu 4 --mem 8 --disks 80,200 --secure-boot --tpm --iso /var/lib/libvirt/images/iso/windows.iso --no-start --yes
 ```
 
-Through the menu script the same parameters follow `vm`: `... | sudo bash -s -- vm --name web01 --yes`.
+The parameters follow `vm`. From a clone or a downloaded `new-vm.sh` the same parameters are passed directly: `sudo bash new-vm.sh --name web01 --yes`.
 
 ### After the unattended Debian installation
 
