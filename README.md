@@ -116,13 +116,15 @@ The password is not accepted as a parameter, because the command line is visible
 
 With `--yes` a Windows VM needs `--iso PATH` or `--iso none`, and the unattended Debian install needs `--user`.
 
-Examples:
+Linux VM with the unattended Debian install; the password is asked in the terminal:
 
 ```bash
-# Linux VM with the unattended Debian install; the password is asked in the terminal
 sudo bash new-vm.sh --name web01 --cpu 2 --mem 4 --disks 40 --user admin --domain example.com --yes
+```
 
-# Windows VM with Secure Boot and TPM from an ISO file, not started
+Windows VM with Secure Boot and TPM from an ISO file, not started:
+
+```bash
 sudo bash new-vm.sh --name win01 --os windows --cpu 4 --mem 8 --disks 80,200 --secure-boot --tpm --iso /var/lib/libvirt/images/iso/windows.iso --no-start --yes
 ```
 
