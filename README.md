@@ -12,7 +12,7 @@ Tools for KVM/libvirt hosts on Debian, started from one menu:
 <!-- iso-link-end -->
 
 <!-- vm-iso-link-start -->
-**Latest VM ISO:** [debian-13.8.0-vm-github-v3.iso](https://github.com/pavlobilan/kvm-tools/releases/download/vm-v3/debian-13.8.0-vm-github-v3.iso) ([SHA256SUMS](https://github.com/pavlobilan/kvm-tools/releases/download/vm-v3/SHA256SUMS))
+**Latest VM ISO:** [debian-13.8.0-vm-github-v4.iso](https://github.com/pavlobilan/kvm-tools/releases/download/vm-v4/debian-13.8.0-vm-github-v4.iso) ([SHA256SUMS](https://github.com/pavlobilan/kvm-tools/releases/download/vm-v4/SHA256SUMS))
 <!-- vm-iso-link-end -->
 
 ## Quick start
