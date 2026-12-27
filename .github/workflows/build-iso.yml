@@ -1,4 +1,4 @@
-# Builds the KVM host ISO and publishes every build as a new release v<build number>;
+# Builds the KVM host ISO and publishes every build as a new release host-v<build number>;
 # releases older than 90 days are deleted, but the 3 newest releases are always kept.
 name: Build ISO
 
@@ -45,7 +45,7 @@ jobs:
           echo "iso=$RUNNER_TEMP/iso/$iso" >> "$GITHUB_OUTPUT"
           echo "name=$iso" >> "$GITHUB_OUTPUT"
           echo "sums=$RUNNER_TEMP/iso/SHA256SUMS" >> "$GITHUB_OUTPUT"
-          echo "tag=v${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=host-v${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Publish the release
         env:
@@ -63,12 +63,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.files.outputs.tag }}
         run: |
-          # The single release "iso" of the earlier scheme is replaced by the v<N> releases
+          # The single release "iso" of the earliest scheme is replaced by the host-v<N> releases
           gh release delete iso --cleanup-tag --yes 2>/dev/null || true
           cutoff=$(date -u -d '90 days ago' +%Y-%m-%dT%H:%M:%SZ)
-          # All v<N> releases, newest first; the first 3 are kept whatever their age
+          # All host-v<N> releases and v<N> of the earlier scheme, newest first; the first 3 are kept whatever their age
           gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
-            --jq '.[] | select(.tag_name | test("^v[0-9]+$")) | [.created_at, .tag_name] | @tsv' |
+            --jq '.[] | select(.tag_name | test("^(host-)?v[0-9]+$")) | [.created_at, .tag_name] | @tsv' |
           sort -r | tail -n +4 |
           while IFS=$'\t' read -r created old; do
             [ "$old" = "$TAG" ] && continue

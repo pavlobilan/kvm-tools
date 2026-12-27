@@ -1,5 +1,5 @@
 # Builds the Debian VM installation ISO and publishes every build as a new release vm-v<build number>;
-# vm-v releases older than 90 days are deleted, but the 3 newest are always kept. The KVM host ISO releases (v<N>) are not touched.
+# vm-v releases older than 90 days are deleted, but the 3 newest are always kept. The KVM host ISO releases (host-v<N>) are not touched.
 name: Build VM ISO
 
 on:
