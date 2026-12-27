@@ -28,7 +28,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Build the ISO
         run: OUTDIR="$RUNNER_TEMP/iso" bash ./host-iso/build-iso.sh </dev/null
