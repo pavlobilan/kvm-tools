@@ -107,9 +107,9 @@ done
 
 # Boot menus: only the "Install" entry, waiting for Enter (no timeout, so an ISO left attached does not start a new installation),
 # and locale/keymap passed to the kernel, so the language and keyboard questions are answered before preseed.cfg is read.
-# Kernel messages also go to the serial port; the installer itself runs on the screen (the last console=),
-# so it is answered in the VM console (Cockpit, Hyper-V Manager, virt-viewer)
-BOOTARGS="locale=en_US.UTF-8 keymap=us console=ttyS0,115200n8 console=tty0"
+# No serial console= here: with one the installer runs on the serial port instead of the screen,
+# and it must be answered in the VM console (Cockpit, Hyper-V Manager, virt-viewer)
+BOOTARGS="locale=en_US.UTF-8 keymap=us"
 for i in boot/grub/grub.cfg isolinux/isolinux.cfg isolinux/menu.cfg isolinux/txt.cfg; do
   f="$WORK/$(echo "$i" | tr / _)"
   xorriso -osirrox on -indev "$SRC" -extract "/$i" "$f" 2>/dev/null || continue
