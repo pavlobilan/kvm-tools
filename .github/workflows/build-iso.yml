@@ -1,6 +1,6 @@
 # Builds the KVM host ISO and publishes every build as a new release host-v<build number>;
 # releases older than 90 days are deleted, but the 3 newest releases are always kept.
-name: Build ISO
+name: Build Host ISO
 
 on:
   push:
