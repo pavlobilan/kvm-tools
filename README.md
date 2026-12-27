@@ -5,10 +5,15 @@ Tools for KVM/libvirt hosts on Debian, started from one menu:
 1. **Create a virtual machine** (`create-vm/new-vm.sh`)
 2. **Back up or restore virtual machines** (`backup/`, the `kvm-backup` program)
 3. **Build a KVM host installation ISO** (`host-iso/build-iso.sh`)
+4. **Build a Debian VM installation ISO** (`vm-iso/build-iso.sh`)
 
 <!-- iso-link-start -->
 **Latest ISO:** [debian-13.8.0-kvmhost-github-v3.iso](https://github.com/pavlobilan/kvm-tools/releases/download/v3/debian-13.8.0-kvmhost-github-v3.iso) ([SHA256SUMS](https://github.com/pavlobilan/kvm-tools/releases/download/v3/SHA256SUMS))
 <!-- iso-link-end -->
+
+<!-- vm-iso-link-start -->
+**Latest VM ISO:** not built yet; see [releases](https://github.com/pavlobilan/kvm-tools/releases).
+<!-- vm-iso-link-end -->
 
 ## Quick start
 
@@ -31,10 +36,11 @@ kvm-tools
   1) Create a virtual machine
   2) Back up or restore virtual machines
   3) Build a KVM host installation ISO
+  4) Build a Debian VM installation ISO
   0) Exit
 ```
 
-To skip the menu, pass `vm`, `backup` or `iso`; further arguments go to the tool:
+To skip the menu, pass `vm`, `backup`, `iso` or `vm-iso`; further arguments go to the tool:
 
 ```bash
 wget -qO- https://raw.githubusercontent.com/pavlobilan/kvm-tools/main/kvm-tools.sh | sudo bash -s -- backup
@@ -66,6 +72,7 @@ Each tool can also be run on its own, as shown in its section.
 | `create-vm/` | Creating a VM |
 | `backup/` | Backup and migration of VMs (`kvm-backup`) |
 | `host-iso/` | Building the KVM host ISO |
+| `vm-iso/` | Building the Debian VM installation ISO |
 
 ---
 
@@ -437,6 +444,50 @@ From a clone:
 | `host-iso/kvm-setup.sh` | First-boot setup, installed as `/usr/local/sbin/kvm-setup` |
 | `host-iso/kvm-setup.service` | Runs `kvm-setup` once on tty1 |
 | `.github/workflows/build-iso.yml` | Builds the ISO on GitHub and publishes it as a release |
+
+## 4. Debian VM installation ISO
+
+Builds a Debian ISO for installing a virtual machine on KVM/libvirt, Hyper-V or another hypervisor: the same unattended setup as the KVM host ISO, without the KVM host part. The ISO holds no passwords, so one ISO can be used for any number of VMs.
+
+The ISO is rebuilt automatically on GitHub after every change of the files in `vm-iso/` and weekly with the latest Debian stable release; the link at the top of this page is updated with it. The file is named `debian-<version>-vm-github-v<build number>.iso`, and every build is a separate release `vm-v<build number>`; releases older than 3 months are deleted, but the 3 newest are always kept. Check the download with `SHA256SUMS` from the same release.
+
+### Build it yourself
+
+Run on any Debian/Ubuntu machine or in WSL: choose **4) Build a Debian VM installation ISO** in the [menu](#quick-start), or run the builder on its own:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/pavlobilan/kvm-tools/main/vm-iso/build-iso.sh | bash
+```
+
+The script asks the ISO file name (Enter keeps the default `debian-<version>-vm.iso`) and saves the ISO to `/srv/kvm-iso`, like the KVM host ISO (`OUTDIR` sets another folder). From a clone: `./vm-iso/build-iso.sh [name]`.
+
+### Install
+
+1. Attach the ISO to the VM as a CD/DVD and start the VM.
+2. Open the VM console: Cockpit (Virtual machines > the VM > Console), Hyper-V Manager (Connect) or virt-viewer.
+3. Press Enter in the boot menu: it has only **Install** and waits without a timeout, so an ISO left attached does not start a new installation.
+4. Answer the installer questions: hostname (default `debian`), domain, user name and password. If the first disk of the VM is not empty, the installer also asks how to partition it; an empty first disk is used without questions, and other disks are left untouched.
+5. The rest runs without questions; at the end the installer ejects the ISO and reboots into Debian.
+
+### What is configured
+
+- language English, time zone Europe/Kyiv, network via DHCP;
+- root login disabled, the user is added to the `sudo` group;
+- LVM on the whole first disk;
+- SSH server, `sudo`, `qemu-guest-agent`, `curl`; on Hyper-V also `hyperv-daemons` (integration services);
+- full upgrade during the installation;
+- login on the screen and on serial port `ttyS0` (`virsh console`); boot progress shown; GRUB menu for 2 s.
+
+Compared with the Debian ISO as it is, the installer asks only the questions above instead of language, location, keyboard, network, mirror, root password, partitioning, software selection and boot loader.
+
+### Files
+
+| File | Purpose |
+| --- | --- |
+| `vm-iso/build-iso.sh` | Builds the ISO: embeds `preseed.cfg` and `vm-partman.sh` into the installer initrd |
+| `vm-iso/preseed.cfg` | Installer answers |
+| `vm-iso/vm-partman.sh` | Picks the first disk of the VM as the system disk; partitions it without questions only if it is empty |
+| `.github/workflows/build-vm-iso.yml` | Builds the ISO on GitHub and publishes it as a release |
 
 ## License
 
