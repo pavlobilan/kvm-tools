@@ -81,7 +81,7 @@ jobs:
           TAG: ${{ steps.files.outputs.tag }}
         run: |
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
-          line="**Latest ISO:** [${NAME}](${base}/${NAME}) ([SHA256SUMS](${base}/SHA256SUMS))"
+          line="**Latest host ISO:** [${NAME}](${base}/${NAME}) ([SHA256SUMS](${base}/SHA256SUMS))"
           awk -v line="$line" '
             /<!-- iso-link-start -->/ { print; print line; skip = 1; next }
             /<!-- iso-link-end -->/   { skip = 0 }
