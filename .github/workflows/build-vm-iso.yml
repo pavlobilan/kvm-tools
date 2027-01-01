@@ -11,8 +11,8 @@ on:
       - vm-iso/vm-partman.sh
       - .github/workflows/build-vm-iso.yml
   schedule:
-    # Weekly, to pick up new Debian point releases
-    - cron: "47 3 * * 1"
+    # Monthly (the 1st day, UTC), to pick up new Debian point releases
+    - cron: "47 3 1 * *"
   workflow_dispatch:
 
 permissions:

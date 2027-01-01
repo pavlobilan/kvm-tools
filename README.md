@@ -336,7 +336,7 @@ sudo /opt/kvm-backup/uninstall.sh
 
 Builds a Debian ISO that installs a KVM host.
 
-The ISO is [rebuilt automatically](https://github.com/pavlobilan/kvm-tools/releases/latest) after every change of the files in `host-iso/` and weekly with the latest Debian stable release; the link at the top of this page is updated with it. The file is named `debian-<version>-kvmhost-github-v<build number>.iso`. Every build is a separate [release](https://github.com/pavlobilan/kvm-tools/releases) (`host-v<build number>`); releases older than 3 months are deleted, but the 3 newest are always kept. Check the download with `SHA256SUMS` from the same release.
+The ISO is [rebuilt automatically](https://github.com/pavlobilan/kvm-tools/releases/latest) after every change of the files in `host-iso/` and monthly with the latest Debian stable release; the link at the top of this page is updated with it. The file is named `debian-<version>-kvmhost-github-v<build number>.iso`. Every build is a separate [release](https://github.com/pavlobilan/kvm-tools/releases) (`host-v<build number>`); releases older than 3 months are deleted, but the 3 newest are always kept. Check the download with `SHA256SUMS` from the same release.
 
 ### Build it yourself
 
@@ -449,7 +449,7 @@ From a clone:
 
 Builds a Debian ISO for installing a virtual machine on KVM/libvirt, Hyper-V or another hypervisor: the same unattended setup as the KVM host ISO, without the KVM host part. The ISO holds no passwords, so one ISO can be used for any number of VMs.
 
-The ISO is rebuilt automatically on GitHub after every change of the files in `vm-iso/` and weekly with the latest Debian stable release; the link at the top of this page is updated with it. The file is named `debian-<version>-vm-github-v<build number>.iso`, and every build is a separate release `vm-v<build number>`; releases older than 3 months are deleted, but the 3 newest are always kept. Check the download with `SHA256SUMS` from the same release.
+The ISO is rebuilt automatically on GitHub after every change of the files in `vm-iso/` and monthly with the latest Debian stable release; the link at the top of this page is updated with it. The file is named `debian-<version>-vm-github-v<build number>.iso`, and every build is a separate release `vm-v<build number>`; releases older than 3 months are deleted, but the 3 newest are always kept. Check the download with `SHA256SUMS` from the same release.
 
 ### Build it yourself
 

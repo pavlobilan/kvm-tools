@@ -13,8 +13,8 @@ on:
       - host-iso/kvm-setup.service
       - .github/workflows/build-iso.yml
   schedule:
-    # Weekly, to pick up new Debian point releases
-    - cron: "17 3 * * 1"
+    # Monthly (the 1st day, UTC), to pick up new Debian point releases
+    - cron: "17 3 1 * *"
   workflow_dispatch:
 
 permissions:
